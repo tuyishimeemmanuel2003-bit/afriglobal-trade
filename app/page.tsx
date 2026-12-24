@@ -1,159 +1,77 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
-
-type Listing = { id: string; type: "SELL" | "BUY"; title: string; price: string; country: string; company: string; created_at: string };
-type Message = { id: string; listing_id: string; sender_name: string; content: string; created_at: string };
+import { BROKER_PIN } from "../lib/broker";
+import AuthModal from "../components/AuthModal";
+import DealRoom from "../components/DealRoom";
+import PostModal from "../components/PostModal";
 
 export default function Home() {
-  const [listings, setListings] = useState<Listing[]>([]);
+  const [user, setUser] = useState<any>(null);
+  const [profile, setProfile] = useState<any>(null);
+  const [listings, setListings] = useState<any[]>([]);
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("ALL");
-  const [loading, setLoading] = useState(true);
+  const [authModal, setAuthModal] = useState<any>(null);
+  const [isBroker, setIsBroker] = useState(false);
+  const [showPin, setShowPin] = useState(false);
+  const [pin, setPin] = useState("");
   const [showPost, setShowPost] = useState(false);
-  const [type, setType] = useState<"SELL" | "BUY">("SELL");
-  const [title, setTitle] = useState("");
-  const [price, setPrice] = useState("");
-  const [country, setCountry] = useState("");
-  const [company, setCompany] = useState("");
-  const [activeDeal, setActiveDeal] = useState<Listing | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [sender, setSender] = useState("");
-  const [msg, setMsg] = useState("");
+  const [activeDeal, setActiveDeal] = useState<any>(null);
 
-  const loadDeals = async () => {
-    setLoading(true);
-    const { data } = await supabase.from("listings").select("*").order("created_at", { ascending: false });
-    if (data) setListings(data);
-    setLoading(false);
-  };
+  const loadProfile = async (uid: string) => { const { data } = await supabase.from("profiles").select("*").eq("id", uid).single(); if (data) setProfile(data); };
+  const loadDeals = async () => { const { data } = await supabase.from("listings").select("*").order("created_at", { ascending: false }); if (data) { setListings(data); if (activeDeal) setActiveDeal(data.find((d) => d.id === activeDeal.id) || null); } };
 
-  useEffect(() => { loadDeals(); }, []);
+  useEffect(() => {
+    loadDeals();
+    supabase.auth.getSession().then(({ data: { session } }) => { setUser(session?.user ?? null); if (session?.user) loadProfile(session.user.id); });
+    const { data: l } = supabase.auth.onAuthStateChange((ev, s) => { setUser(s?.user ?? null); if (s?.user) loadProfile(s.user.id); else setProfile(null); if (ev === "PASSWORD_RECOVERY") setAuthModal("RESET"); });
+    return () => l.subscription.unsubscribe();
+  }, []);
 
-  const createDeal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const { error } = await supabase.from("listings").insert([{ type, title, price, country, company }]);
-    if (!error) {
-      setTitle(""); setPrice(""); setCountry(""); setCompany(""); setShowPost(false); loadDeals();
-    } else alert(error.message);
-  };
-
-  const openChat = async (deal: Listing) => {
-    setActiveDeal(deal);
-    const { data } = await supabase.from("messages").select("*").eq("listing_id", deal.id).order("created_at", { ascending: true });
-    if (data) setMessages(data);
-  };
-
-  const sendChat = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeDeal) return;
-    const { error } = await supabase.from("messages").insert([{ listing_id: activeDeal.id, sender_name: sender, content: msg }]);
-    if (!error) { setMsg(""); openChat(activeDeal); }
-  };
-
-  const filtered = listings.filter((d) =>
-    (filter === "ALL" || d.type === filter) &&
-    (d.title.toLowerCase().includes(search.toLowerCase()) || d.country.toLowerCase().includes(search.toLowerCase()) || d.company.toLowerCase().includes(search.toLowerCase()))
-  );
+  const updateAdmin = async (id: string, updates: any) => { await supabase.from("listings").update(updates).eq("id", id); loadDeals(); };
+  const visible = listings.filter((d) => (isBroker || d.status === "APPROVED" || d.user_id === user?.id) && (filter === "MY_DEALS" ? user && d.user_id === user.id : (filter === "ALL" || d.type === filter) && (d.title.toLowerCase().includes(search.toLowerCase()) || d.country.toLowerCase().includes(search.toLowerCase()) || d.company.toLowerCase().includes(search.toLowerCase()))));
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="bg-slate-900 text-white px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-emerald-500 flex items-center justify-center font-extrabold text-slate-950 text-lg">TE</div>
-          <div>
-            <h1 className="font-bold text-lg">AfriGlobal Trade</h1>
-            <p className="text-xs text-slate-400">Worldwide B2B Trade & Brokerage Hub</p>
-          </div>
+      <header className="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3"><div className="w-10 h-10 rounded-lg bg-emerald-500 flex items-center justify-center font-extrabold text-slate-950 text-lg">TE</div><div><h1 className="font-bold text-lg">AfriGlobal Trade</h1><p className="text-xs text-slate-400">Direct Buyer-Seller Trade • 3% Broker Protection</p></div></div>
+        <div className="flex flex-wrap items-center gap-2">
+          {!isBroker ? <button onClick={() => setShowPin(!showPin)} className="px-3 py-1.5 text-xs rounded border border-slate-700 text-slate-300">Broker Admin</button> : <button onClick={() => setIsBroker(false)} className="px-3 py-1.5 text-xs font-bold rounded bg-amber-400 text-slate-950">★ Exit Broker</button>}
+          {user ? (<><span className="text-xs text-emerald-400 font-semibold">☁ {profile?.company_name || user.email}</span><button onClick={() => setShowPost(true)} className="px-4 py-2 text-sm font-semibold rounded-lg bg-emerald-500 text-slate-950">+ Post Deal</button><button onClick={() => supabase.auth.signOut()} className="px-3 py-2 text-xs rounded bg-slate-800">Logout</button></>) : (<><button onClick={() => setAuthModal("LOGIN")} className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-600">Login / Recover</button><button onClick={() => setAuthModal("SIGNUP")} className="px-4 py-2 text-sm font-semibold rounded-lg bg-emerald-500 text-slate-950">Create Account</button></>)}
         </div>
-        <button onClick={() => setShowPost(true)} className="px-4 py-2 text-sm font-semibold rounded-lg bg-emerald-500 text-slate-950 hover:bg-emerald-400">
-          + Post Offer / Request
-        </button>
       </header>
 
-      <section className="bg-slate-900 text-white py-12 px-6 border-t border-slate-800 text-center">
-        <h2 className="text-3xl font-bold mb-2">Connect With Buyers & Sellers Worldwide</h2>
-        <p className="text-slate-300 mb-6">Source products, post buying requests, and negotiate in protected broker deal rooms.</p>
-        <div className="flex flex-col sm:flex-row gap-2 max-w-2xl mx-auto">
-          <input type="text" placeholder="Search product, company, or country..." value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 px-4 py-3 rounded-lg bg-white text-slate-900" />
-          <select value={filter} onChange={(e) => setFilter(e.target.value)} className="px-4 py-3 rounded-lg bg-emerald-500 text-slate-950 font-semibold">
-            <option value="ALL">All Global Deals</option>
-            <option value="SELL">Supplier Offers</option>
-            <option value="BUY">Buyer Requests</option>
-          </select>
-        </div>
+      {showPin && !isBroker && <div className="bg-slate-800 text-white px-6 py-2.5 flex justify-end gap-2 text-sm"><input type="password" placeholder="Broker PIN" value={pin} onChange={(e) => setPin(e.target.value)} className="px-2 py-1 rounded bg-white text-slate-900 w-28" /><button onClick={() => { if (pin === BROKER_PIN) { setIsBroker(true); setShowPin(false); setPin(""); } else alert("Wrong PIN"); }} className="px-3 py-1 bg-emerald-500 text-slate-950 font-bold rounded">Unlock</button></div>}
+
+      <section className="bg-slate-900 text-white py-10 px-6 border-t border-slate-800 text-center">
+        <h2 className="text-3xl font-bold mb-2">Verified Global Trade & Cargo Arrival Tracking</h2>
+        <p className="text-slate-300 mb-6 text-sm">97% paid directly between Buyer & Seller. 3% TE Broker fee unlocks contacts & escrow tracking.</p>
+        <div className="flex flex-col sm:flex-row gap-2 max-w-2xl mx-auto"><input placeholder="Search product, country, or company..." value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 px-4 py-3 rounded-lg bg-white text-slate-900" /><select value={filter} onChange={(e) => setFilter(e.target.value)} className="px-4 py-3 rounded-lg bg-emerald-500 text-slate-950 font-semibold"><option value="ALL">All Deals</option><option value="SELL">Supplier Offers</option><option value="BUY">Buyer Requests</option>{user && <option value="MY_DEALS">My Cloud Deals</option>}</select></div>
       </section>
 
-      <main className="max-w-5xl mx-auto py-10 px-6">
-        <h3 className="text-xl font-bold mb-6">Live Global Trade Board ({filtered.length})</h3>
-        {loading ? <p>Loading deals...</p> : filtered.length === 0 ? (
-          <div className="bg-white border rounded-xl p-10 text-center">
-            <p className="mb-4 text-slate-600">No deals posted yet. Post the first global offer or request!</p>
-            <button onClick={() => setShowPost(true)} className="px-5 py-2.5 bg-emerald-500 text-slate-950 font-semibold rounded-lg">+ Post First Deal</button>
-          </div>
-        ) : (
-          <div className="grid md:grid-cols-2 gap-4">
-            {filtered.map((d) => (
-              <div key={d.id} className="bg-white p-5 rounded-xl border shadow-sm flex flex-col justify-between">
-                <div>
-                  <div className="flex justify-between text-xs mb-2">
-                    <span className={`font-bold px-2 py-0.5 rounded ${d.type === "SELL" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"}`}>{d.type === "SELL" ? "FOR SALE" : "WANT TO BUY"}</span>
-                    <span className="text-slate-500">{d.country}</span>
-                  </div>
-                  <h4 className="font-bold text-lg">{d.title}</h4>
-                  <p className="text-emerald-600 font-semibold my-2">{d.price}</p>
-                </div>
-                <div className="pt-3 border-t flex justify-between items-center">
-                  <span className="text-xs text-slate-600">{d.company}</span>
-                  <button onClick={() => openChat(d)} className="text-sm font-semibold bg-slate-100 hover:bg-emerald-500 px-3 py-1.5 rounded-lg">Open Deal Room →</button>
-                </div>
+      <main className="max-w-5xl mx-auto py-8 px-6">
+        <h3 className="text-xl font-bold mb-5">Global Trade & Tracking Board ({visible.length})</h3>
+        <div className="grid md:grid-cols-2 gap-4">
+          {visible.map((d) => (
+            <div key={d.id} className="bg-white p-5 rounded-xl border shadow-sm flex flex-col justify-between">
+              <div>
+                <div className="flex justify-between text-xs mb-2"><div className="flex gap-1.5"><span className={`font-bold px-2 py-0.5 rounded ${d.type === "SELL" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"}`}>{d.type === "SELL" ? "FOR SALE" : "WANT TO BUY"}</span>{d.is_verified && <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Verified</span>}{d.status !== "APPROVED" && <span className="bg-red-100 text-red-800 font-bold px-2 py-0.5 rounded">{d.status}</span>}</div><span className="text-slate-500">{d.country}</span></div>
+                <h4 className="font-bold text-lg">{d.title}</h4>
+                <p className="text-emerald-600 font-semibold my-1">{d.price}</p>
+                <p className="text-xs text-slate-500 mb-2">Stage: <strong>{d.deal_stage || "1. Inquiry Open"}</strong> • 3% Fee: <strong>{d.commission_status || "UNPAID"}</strong></p>
+                {d.estimated_arrival && <p className="text-xs bg-blue-50 text-blue-900 font-semibold px-2.5 py-1 rounded mb-2">🚚 {d.shipment_status} • Arrives: {d.estimated_arrival}</p>}
+                {isBroker && <div className="flex gap-1.5 mb-3 p-2 bg-amber-50 border rounded text-xs">{d.status !== "APPROVED" && <button onClick={() => updateAdmin(d.id, { status: "APPROVED" })} className="px-2 py-1 bg-emerald-600 text-white rounded font-bold">Approve</button>}<button onClick={() => updateAdmin(d.id, { is_verified: !d.is_verified })} className="px-2 py-1 bg-blue-600 text-white rounded font-bold">{d.is_verified ? "Unverify" : "Verify"}</button><button onClick={() => updateAdmin(d.id, { commission_status: "PAID", contact_unlocked: true })} className="px-2 py-1 bg-purple-700 text-white rounded font-bold">Confirm 3% Paid</button></div>}
               </div>
-            ))}
-          </div>
-        )}
+              <div className="pt-3 border-t flex justify-between items-center"><span className="text-xs text-slate-600">{d.company}</span><button onClick={() => (user || isBroker ? setActiveDeal(d) : setAuthModal("LOGIN"))} className="text-sm font-semibold bg-slate-100 hover:bg-emerald-500 px-3 py-1.5 rounded-lg">{user || isBroker ? "Deal Room & Tracking →" : "Login →"}</button></div>
+            </div>
+          ))}
+        </div>
       </main>
 
-      {showPost && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-md w-full p-6">
-            <div className="flex justify-between mb-4"><h3 className="font-bold text-lg">Post Global Deal</h3><button onClick={() => setShowPost(false)} className="font-bold text-xl">×</button></div>
-            <form onSubmit={createDeal} className="space-y-3">
-              <select value={type} onChange={(e) => setType(e.target.value as "SELL" | "BUY")} className="w-full border rounded-lg p-2.5">
-                <option value="SELL">I am Selling / Exporting</option>
-                <option value="BUY">I am Buying / Looking for Suppliers</option>
-              </select>
-              <input required placeholder="Product & Quantity (e.g., 5 Tons Coffee)" value={title} onChange={(e) => setTitle(e.target.value)} className="w-full border rounded-lg p-2.5" />
-              <input required placeholder="Price or Target Budget (e.g., $4,200/Ton)" value={price} onChange={(e) => setPrice(e.target.value)} className="w-full border rounded-lg p-2.5" />
-              <input required placeholder="Country (e.g., Rwanda, China, UAE)" value={country} onChange={(e) => setCountry(e.target.value)} className="w-full border rounded-lg p-2.5" />
-              <input required placeholder="Company Name" value={company} onChange={(e) => setCompany(e.target.value)} className="w-full border rounded-lg p-2.5" />
-              <button type="submit" className="w-full py-2.5 bg-emerald-500 font-bold rounded-lg">Publish Deal</button>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {activeDeal && (
-        <div className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 z-50">
-          <div className="bg-white rounded-xl max-w-lg w-full p-6 flex flex-col max-h-[80vh]">
-            <div className="flex justify-between border-b pb-3 mb-3">
-              <div><h3 className="font-bold">{activeDeal.title}</h3><p className="text-xs text-slate-500">{activeDeal.company} ({activeDeal.country}) • {activeDeal.price}</p></div>
-              <button onClick={() => setActiveDeal(null)} className="font-bold text-xl">×</button>
-            </div>
-            <div className="flex-1 overflow-y-auto space-y-2 mb-4 bg-slate-50 p-3 rounded-lg">
-              {messages.length === 0 ? <p className="text-xs text-slate-400 text-center py-6">No messages yet. Start negotiating below.</p> : messages.map((m) => (
-                <div key={m.id} className="bg-white p-2.5 rounded border text-sm"><strong className="text-xs text-emerald-700 block">{m.sender_name}</strong>{m.content}</div>
-              ))}
-            </div>
-            <form onSubmit={sendChat} className="space-y-2">
-              <input required placeholder="Your Name / Company (or TE Broker)" value={sender} onChange={(e) => setSender(e.target.value)} className="w-full border rounded-lg px-3 py-2 text-sm" />
-              <div className="flex gap-2">
-                <input required placeholder="Type message..." value={msg} onChange={(e) => setMsg(e.target.value)} className="flex-1 border rounded-lg px-3 py-2 text-sm" />
-                <button type="submit" className="px-4 py-2 bg-emerald-500 font-bold rounded-lg text-sm">Send</button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {authModal && <AuthModal mode={authModal} setMode={setAuthModal} />}
+      {showPost && <PostModal user={user} profile={profile} onClose={() => setShowPost(false)} onSaved={loadDeals} />}
+      {activeDeal && <DealRoom deal={activeDeal} user={user} profile={profile} isBroker={isBroker} onClose={() => setActiveDeal(null)} onRefresh={loadDeals} />}
     </div>
   );
 }
