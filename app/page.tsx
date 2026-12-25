@@ -1,77 +1,229 @@
 "use client";
 import { useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
-import { BROKER_PIN } from "../lib/broker";
 import AuthModal from "../components/AuthModal";
 import DealRoom from "../components/DealRoom";
 import PostModal from "../components/PostModal";
+import VerifyModal from "../components/VerifyModal";
+
+const CATEGORIES = ["ALL", "Agriculture", "Electronics", "Auto & Parts", "Construction", "Textiles", "Minerals"];
 
 export default function Home() {
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
   const [listings, setListings] = useState<any[]>([]);
+  const [pendingUsers, setPendingUsers] = useState<any[]>([]);
   const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("ALL");
+  const [categoryFilter, setCategoryFilter] = useState("ALL");
+  const [typeFilter, setTypeFilter] = useState("ALL");
   const [authModal, setAuthModal] = useState<any>(null);
-  const [isBroker, setIsBroker] = useState(false);
-  const [showPin, setShowPin] = useState(false);
-  const [pin, setPin] = useState("");
   const [showPost, setShowPost] = useState(false);
+  const [showVerify, setShowVerify] = useState(false);
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
   const [activeDeal, setActiveDeal] = useState<any>(null);
 
-  const loadProfile = async (uid: string) => { const { data } = await supabase.from("profiles").select("*").eq("id", uid).single(); if (data) setProfile(data); };
-  const loadDeals = async () => { const { data } = await supabase.from("listings").select("*").order("created_at", { ascending: false }); if (data) { setListings(data); if (activeDeal) setActiveDeal(data.find((d) => d.id === activeDeal.id) || null); } };
+  const isAdmin = profile?.role === "admin";
+  const isVerified = profile?.verification_status === "verified" || isAdmin;
+
+  const loadProfile = async (uid: string) => {
+    const { data } = await supabase.from("profiles").select("*").eq("id", uid).single();
+    if (data) {
+      setProfile(data);
+      if (data.role === "admin") loadPendingUsers();
+    }
+  };
+
+  const loadPendingUsers = async () => {
+    const { data } = await supabase
+      .from("profiles")
+      .select("*")
+      .in("verification_status", ["pending", "unverified"])
+      .order("created_at", { ascending: false });
+    if (data) setPendingUsers(data);
+  };
+
+  const loadDeals = async () => {
+    const { data } = await supabase.from("listings").select("*").order("created_at", { ascending: false });
+    if (data) setListings(data);
+  };
 
   useEffect(() => {
     loadDeals();
-    supabase.auth.getSession().then(({ data: { session } }) => { setUser(session?.user ?? null); if (session?.user) loadProfile(session.user.id); });
-    const { data: l } = supabase.auth.onAuthStateChange((ev, s) => { setUser(s?.user ?? null); if (s?.user) loadProfile(s.user.id); else setProfile(null); if (ev === "PASSWORD_RECOVERY") setAuthModal("RESET"); });
-    return () => l.subscription.unsubscribe();
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setUser(session?.user ?? null);
+      if (session?.user) loadProfile(session.user.id);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUser(session?.user ?? null);
+      if (session?.user) loadProfile(session.user.id);
+      else setProfile(null);
+    });
+    return () => listener.subscription.unsubscribe();
   }, []);
 
-  const updateAdmin = async (id: string, updates: any) => { await supabase.from("listings").update(updates).eq("id", id); loadDeals(); };
-  const visible = listings.filter((d) => (isBroker || d.status === "APPROVED" || d.user_id === user?.id) && (filter === "MY_DEALS" ? user && d.user_id === user.id : (filter === "ALL" || d.type === filter) && (d.title.toLowerCase().includes(search.toLowerCase()) || d.country.toLowerCase().includes(search.toLowerCase()) || d.company.toLowerCase().includes(search.toLowerCase()))));
+  const handleVerifyDecision = async (targetUserId: string, status: "verified" | "rejected") => {
+    await supabase.from("profiles").update({ verification_status: status }).eq("id", targetUserId);
+    loadPendingUsers();
+  };
+
+  const handleViewKycDoc = async (path: string) => {
+    if (!path) return alert("No document uploaded yet.");
+    const { data } = await supabase.storage.from("kyc-documents").createSignedUrl(path, 300);
+    if (data?.signedUrl) window.open(data.signedUrl, "_blank");
+  };
+
+  const handleDeleteListing = async (id: string) => {
+    if (!confirm("Delete this listing permanently?")) return;
+    await supabase.from("listings").delete().eq("id", id);
+    loadDeals();
+  };
+
+  const handleOpenDeal = (item: any) => {
+    if (!user) return setAuthModal("login");
+    if (!isVerified) {
+      alert("Online Verification Required: Please verify your ID or Business License before entering a Deal Room & DM Chat.");
+      return setShowVerify(true);
+    }
+    setActiveDeal(item);
+  };
+
+  const handlePostClick = () => {
+    if (!user) return setAuthModal("login");
+    if (!isVerified) {
+      alert("Online Verification Required: Complete your KYC/Business verification first to post listings.");
+      return setShowVerify(true);
+    }
+    setShowPost(true);
+  };
+
+  const filteredListings = listings.filter((item) => {
+    const matchesSearch =
+      item.title?.toLowerCase().includes(search.toLowerCase()) ||
+      item.company?.toLowerCase().includes(search.toLowerCase()) ||
+      item.country?.toLowerCase().includes(search.toLowerCase());
+    const matchesCat = categoryFilter === "ALL" || item.category === categoryFilter;
+    const matchesType = typeFilter === "ALL" || item.type === typeFilter;
+    return matchesSearch && matchesCat && matchesType;
+  });
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      <header className="bg-slate-900 text-white px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3"><div className="w-10 h-10 rounded-lg bg-emerald-500 flex items-center justify-center font-extrabold text-slate-950 text-lg">TE</div><div><h1 className="font-bold text-lg">AfriGlobal Trade</h1><p className="text-xs text-slate-400">Direct Buyer-Seller Trade • 3% Broker Protection</p></div></div>
-        <div className="flex flex-wrap items-center gap-2">
-          {!isBroker ? <button onClick={() => setShowPin(!showPin)} className="px-3 py-1.5 text-xs rounded border border-slate-700 text-slate-300">Broker Admin</button> : <button onClick={() => setIsBroker(false)} className="px-3 py-1.5 text-xs font-bold rounded bg-amber-400 text-slate-950">★ Exit Broker</button>}
-          {user ? (<><span className="text-xs text-emerald-400 font-semibold">☁ {profile?.company_name || user.email}</span><button onClick={() => setShowPost(true)} className="px-4 py-2 text-sm font-semibold rounded-lg bg-emerald-500 text-slate-950">+ Post Deal</button><button onClick={() => supabase.auth.signOut()} className="px-3 py-2 text-xs rounded bg-slate-800">Logout</button></>) : (<><button onClick={() => setAuthModal("LOGIN")} className="px-4 py-2 text-sm font-semibold rounded-lg border border-slate-600">Login / Recover</button><button onClick={() => setAuthModal("SIGNUP")} className="px-4 py-2 text-sm font-semibold rounded-lg bg-emerald-500 text-slate-950">Create Account</button></>)}
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
+      {/* TOP INTERNATIONAL HEADER */}
+      <header className="bg-slate-950 text-white border-b border-slate-800 sticky top-0 z-40">
+        <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <img src="/logo.png" alt="AfriGlobal Trade" className="w-10 h-10 rounded-lg object-cover border border-emerald-500/40" />
+            <div>
+              <h1 className="font-extrabold text-base sm:text-lg tracking-tight leading-none">AfriGlobal Trade</h1>
+              <p className="text-[10px] text-emerald-400 font-bold tracking-wider uppercase mt-0.5">Verified B2B & Escrow Marketplace</p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            {isAdmin && (
+              <button
+                onClick={() => setShowAdminPanel(!showAdminPanel)}
+                className="bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold px-3 py-1.5 rounded-lg text-xs transition"
+              >
+                ★ Admin Control ({pendingUsers.length})
+              </button>
+            )}
+
+            <button
+              onClick={handlePostClick}
+              className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold px-3.5 py-1.5 rounded-lg text-xs transition"
+            >
+              + Post Deal
+            </button>
+
+            {user ? (
+              <>
+                <button
+                  onClick={() => setShowVerify(true)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${
+                    isVerified
+                      ? "border-emerald-500/50 text-emerald-300 bg-emerald-950/50"
+                      : "border-amber-500 text-amber-300 bg-amber-950/60"
+                  }`}
+                >
+                  {isVerified ? "✓ Verified Account" : "⚠ Verify Account"}
+                </button>
+                <button
+                  onClick={() => supabase.auth.signOut()}
+                  className="bg-slate-800 hover:bg-slate-700 text-slate-200 px-3 py-1.5 rounded-lg text-xs font-bold"
+                >
+                  Logout
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  onClick={() => setAuthModal("login")}
+                  className="bg-slate-800 hover:bg-slate-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold"
+                >
+                  Login / Recover
+                </button>
+                <button
+                  onClick={() => setAuthModal("signup")}
+                  className="bg-white text-slate-950 hover:bg-slate-200 px-3.5 py-1.5 rounded-lg text-xs font-extrabold"
+                >
+                  Create Account
+                </button>
+              </>
+            )}
+          </div>
         </div>
       </header>
 
-      {showPin && !isBroker && <div className="bg-slate-800 text-white px-6 py-2.5 flex justify-end gap-2 text-sm"><input type="password" placeholder="Broker PIN" value={pin} onChange={(e) => setPin(e.target.value)} className="px-2 py-1 rounded bg-white text-slate-900 w-28" /><button onClick={() => { if (pin === BROKER_PIN) { setIsBroker(true); setShowPin(false); setPin(""); } else alert("Wrong PIN"); }} className="px-3 py-1 bg-emerald-500 text-slate-950 font-bold rounded">Unlock</button></div>}
-
-      <section className="bg-slate-900 text-white py-10 px-6 border-t border-slate-800 text-center">
-        <h2 className="text-3xl font-bold mb-2">Verified Global Trade & Cargo Arrival Tracking</h2>
-        <p className="text-slate-300 mb-6 text-sm">97% paid directly between Buyer & Seller. 3% TE Broker fee unlocks contacts & escrow tracking.</p>
-        <div className="flex flex-col sm:flex-row gap-2 max-w-2xl mx-auto"><input placeholder="Search product, country, or company..." value={search} onChange={(e) => setSearch(e.target.value)} className="flex-1 px-4 py-3 rounded-lg bg-white text-slate-900" /><select value={filter} onChange={(e) => setFilter(e.target.value)} className="px-4 py-3 rounded-lg bg-emerald-500 text-slate-950 font-semibold"><option value="ALL">All Deals</option><option value="SELL">Supplier Offers</option><option value="BUY">Buyer Requests</option>{user && <option value="MY_DEALS">My Cloud Deals</option>}</select></div>
-      </section>
-
-      <main className="max-w-5xl mx-auto py-8 px-6">
-        <h3 className="text-xl font-bold mb-5">Global Trade & Tracking Board ({visible.length})</h3>
-        <div className="grid md:grid-cols-2 gap-4">
-          {visible.map((d) => (
-            <div key={d.id} className="bg-white p-5 rounded-xl border shadow-sm flex flex-col justify-between">
-              <div>
-                <div className="flex justify-between text-xs mb-2"><div className="flex gap-1.5"><span className={`font-bold px-2 py-0.5 rounded ${d.type === "SELL" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"}`}>{d.type === "SELL" ? "FOR SALE" : "WANT TO BUY"}</span>{d.is_verified && <span className="bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded">✓ Verified</span>}{d.status !== "APPROVED" && <span className="bg-red-100 text-red-800 font-bold px-2 py-0.5 rounded">{d.status}</span>}</div><span className="text-slate-500">{d.country}</span></div>
-                <h4 className="font-bold text-lg">{d.title}</h4>
-                <p className="text-emerald-600 font-semibold my-1">{d.price}</p>
-                <p className="text-xs text-slate-500 mb-2">Stage: <strong>{d.deal_stage || "1. Inquiry Open"}</strong> • 3% Fee: <strong>{d.commission_status || "UNPAID"}</strong></p>
-                {d.estimated_arrival && <p className="text-xs bg-blue-50 text-blue-900 font-semibold px-2.5 py-1 rounded mb-2">🚚 {d.shipment_status} • Arrives: {d.estimated_arrival}</p>}
-                {isBroker && <div className="flex gap-1.5 mb-3 p-2 bg-amber-50 border rounded text-xs">{d.status !== "APPROVED" && <button onClick={() => updateAdmin(d.id, { status: "APPROVED" })} className="px-2 py-1 bg-emerald-600 text-white rounded font-bold">Approve</button>}<button onClick={() => updateAdmin(d.id, { is_verified: !d.is_verified })} className="px-2 py-1 bg-blue-600 text-white rounded font-bold">{d.is_verified ? "Unverify" : "Verify"}</button><button onClick={() => updateAdmin(d.id, { commission_status: "PAID", contact_unlocked: true })} className="px-2 py-1 bg-purple-700 text-white rounded font-bold">Confirm 3% Paid</button></div>}
-              </div>
-              <div className="pt-3 border-t flex justify-between items-center"><span className="text-xs text-slate-600">{d.company}</span><button onClick={() => (user || isBroker ? setActiveDeal(d) : setAuthModal("LOGIN"))} className="text-sm font-semibold bg-slate-100 hover:bg-emerald-500 px-3 py-1.5 rounded-lg">{user || isBroker ? "Deal Room & Tracking →" : "Login →"}</button></div>
+      {/* ADMIN-ONLY VERIFICATION & MODERATION PANEL */}
+      {isAdmin && showAdminPanel && (
+        <section className="bg-amber-50 border-b border-amber-200 py-5 px-4">
+          <div className="max-w-7xl mx-auto">
+            <div className="flex justify-between items-center mb-3">
+              <h2 className="font-extrabold text-sm text-amber-950 uppercase tracking-wide">
+                ★ Admin Verification Queue & User Moderation
+              </h2>
+              <button onClick={() => setShowAdminPanel(false)} className="text-xs font-bold text-amber-800">Close</button>
             </div>
-          ))}
-        </div>
-      </main>
+            {pendingUsers.length === 0 ? (
+              <p className="text-xs text-amber-800">No pending user verifications right now.</p>
+            ) : (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {pendingUsers.map((u) => (
+                  <div key={u.id} className="bg-white border border-amber-200 rounded-xl p-3 shadow-sm text-xs space-y-2">
+                    <div className="font-bold text-slate-900">{u.full_name || u.email}</div>
+                    <div className="text-slate-600">{u.company_name || "Individual"} • {u.country || "N/A"} • {u.phone || ""}</div>
+                    <div className="text-[11px] font-bold uppercase text-amber-700">Status: {u.verification_status}</div>
+                    <div className="flex gap-2 pt-1">
+                      {u.id_document_url && (
+                        <button
+                          onClick={() => handleViewKycDoc(u.id_document_url)}
+                          className="bg-slate-100 hover:bg-slate-200 text-slate-800 px-2.5 py-1 rounded font-bold"
+                        >
+                          View ID
+                        </button>
+                      )}
+                      <button
+                        onClick={() => handleVerifyDecision(u.id, "verified")}
+                        className="bg-emerald-600 text-white px-2.5 py-1 rounded font-bold"
+                      >
+                        Approve
+                      </button>
+                      <button
+                        onClick={() => handleVerifyDecision(u.id, "rejected")}
+                        className="bg-red-600 text-white px-2.5 py-1 rounded font-bold"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
-      {authModal && <AuthModal mode={authModal} setMode={setAuthModal} />}
-      {showPost && <PostModal user={user} profile={profile} onClose={() => setShowPost(false)} onSaved={loadDeals} />}
-      {activeDeal && <DealRoom deal={activeDeal} user={user} profile={profile} isBroker={isBroker} onClose={() => setActiveDeal(null)} onRefresh={loadDeals} />}
-    </div>
-  );
-}
+      {/* HERO & SEARCH BANNER */}
+      <section className="bg-slate-900 text-white py-10 px-4">
+        <div className="max-w-4xl mx-auto text-center space-y-4">
