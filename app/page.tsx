@@ -79,7 +79,7 @@ export default function Home() {
   };
 
   const handleOpenDeal = (item: any) => {
-    if (!user) return setAuthModal("login");
+    if (!user) return setAuthModal("LOGIN");
     if (!isVerified) {
       alert("Online Verification Required: Please verify your ID or Business License before entering a Deal Room & DM Chat.");
       return setShowVerify(true);
@@ -88,7 +88,7 @@ export default function Home() {
   };
 
   const handlePostClick = () => {
-    if (!user) return setAuthModal("login");
+    if (!user) return setAuthModal("LOGIN");
     if (!isVerified) {
       alert("Online Verification Required: Complete your KYC/Business verification first to post listings.");
       return setShowVerify(true);
@@ -138,8 +138,8 @@ export default function Home() {
               </>
             ) : (
               <>
-                <button onClick={() => setAuthModal("login")} className="bg-slate-800 hover:bg-slate-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold">Login / Recover</button>
-                <button onClick={() => setAuthModal("signup")} className="bg-white text-slate-950 hover:bg-slate-200 px-3.5 py-1.5 rounded-lg text-xs font-extrabold">Create Account</button>
+                <button onClick={() => setAuthModal("LOGIN")} className="bg-slate-800 hover:bg-slate-700 text-white px-3.5 py-1.5 rounded-lg text-xs font-bold">Login / Recover</button>
+                <button onClick={() => setAuthModal("SIGNUP")} className="bg-white text-slate-950 hover:bg-slate-200 px-3.5 py-1.5 rounded-lg text-xs font-extrabold">Create Account</button>
               </>
             )}
           </div>
@@ -267,7 +267,8 @@ export default function Home() {
         </div>
       </footer>
 
-      {authModal && <AuthModal mode={authModal} onClose={() => setAuthModal(null)} />}
+   {authModal && <AuthModal mode={authModal} setMode={setAuthModal} />}
+
       {showPost && <PostModal user={user} profile={profile} onClose={() => setShowPost(false)} onSaved={loadDeals} />}
       {showVerify && <VerifyModal user={user} profile={profile} onClose={() => setShowVerify(false)} onUpdated={() => user && loadProfile(user.id)} />}
       {activeDeal && <DealRoom deal={activeDeal} user={user} isBroker={isAdmin} onClose={() => setActiveDeal(null)} onRefresh={loadDeals} />}
