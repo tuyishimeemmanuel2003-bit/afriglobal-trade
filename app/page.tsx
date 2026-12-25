@@ -108,7 +108,6 @@ export default function Home() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
-      {/* TOP INTERNATIONAL HEADER */}
       <header className="bg-slate-950 text-white border-b border-slate-800 sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -175,7 +174,6 @@ export default function Home() {
         </div>
       </header>
 
-      {/* ADMIN-ONLY VERIFICATION & MODERATION PANEL */}
       {isAdmin && showAdminPanel && (
         <section className="bg-amber-50 border-b border-amber-200 py-5 px-4">
           <div className="max-w-7xl mx-auto">
@@ -224,6 +222,8 @@ export default function Home() {
         </section>
       )}
 
-      {/* HERO & SEARCH BANNER */}
       <section className="bg-slate-900 text-white py-10 px-4">
         <div className="max-w-4xl mx-auto text-center space-y-4">
+          <span className="inline-block bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 text-[11px] font-extrabold px-3 py-1 rounded-full tracking-wider">
+            3% ESCROW PROTECTION • VERIFIED EXPORTERS & IMPORTERS
+          </span>
